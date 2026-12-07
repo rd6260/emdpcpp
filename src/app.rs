@@ -93,8 +93,11 @@ pub struct Search {
 
 pub enum PromptKind {
     Field(usize),
-    Find,
+    /// Find as you type, from the cursor position when it started.
+    Find { origin: usize },
     ClearQueue,
+    /// Clear the queue except this entry.
+    ClearQueueExcept(i64),
     /// The name of a new playlist holding these tracks.
     NewPlaylist(Vec<i64>),
     Rename(i64),
@@ -109,7 +112,10 @@ pub enum PromptKind {
 impl PromptKind {
     /// Answered with y or n.
     fn confirm(&self) -> bool {
-        matches!(self, PromptKind::ClearQueue | PromptKind::DeletePlaylist(..) | PromptKind::Discard)
+        matches!(
+            self,
+            PromptKind::ClearQueue | PromptKind::ClearQueueExcept(_) | PromptKind::DeletePlaylist(..) | PromptKind::Discard
+        )
     }
 }
 
@@ -303,6 +309,10 @@ pub struct App {
 
     pub queue: Queue,
     pub queue_cur: Cursor,
+    /// The queue cursor goes to this entry (the new playing track) once it is in the queue.
+    follow_qid: Option<i64>,
+    /// Center the queue list at its next draw.
+    pub center_queue: bool,
 
     /// Every track, by path.
     pub library: Vec<Track>,
@@ -355,6 +365,8 @@ impl App {
             status_at: Instant::now(),
             queue: Queue::default(),
             queue_cur: Cursor::default(),
+            follow_qid: None,
+            center_queue: false,
             library: Vec::new(),
             dir: String::new(),
             center: false,
@@ -418,12 +430,19 @@ impl App {
                 }
             }
             Msg::Status(s) => {
+                let before = self.playing_qid();
                 self.status = Some(s);
                 self.status_at = Instant::now();
+                let now = self.playing_qid();
+                if now.is_some() && now != before {
+                    self.follow_qid = now;
+                    self.follow_playing();
+                }
             }
             Msg::Queue(q) => {
                 self.queue = q;
                 self.queue_cur.clamp(self.queue.items.len());
+                self.follow_playing();
             }
             Msg::Library(mut tracks) => {
                 tracks.sort_by_cached_key(|t| t.path.to_lowercase());
@@ -596,6 +615,17 @@ impl App {
         self.search.values = Default::default();
         self.search.results = None;
         self.search.cur = Cursor::default();
+    }
+
+    /// On a song change, the queue cursor moves to the new track, centered as
+    /// `o` does. Waits for the queue if the track isn't in it yet.
+    fn follow_playing(&mut self) {
+        let Some(qid) = self.follow_qid else { return };
+        if let Some(i) = self.queue.items.iter().position(|t| t.qid == Some(qid)) {
+            self.queue_cur.pos = i;
+            self.center_queue = true;
+            self.follow_qid = None;
+        }
     }
 
     /// Puts the cursor on the playing track: in the queue, or in the
@@ -839,19 +869,36 @@ impl App {
     }
 
     fn find_next(&mut self) {
+        let start = self.cursor().pos;
+        self.find_from(start, false);
+    }
+
+    /// Moves to the first row matching `find` after `start` (or at it, if
+    /// `inclusive`), wrapping around.
+    fn find_from(&mut self, start: usize, inclusive: bool) {
         let Some(needle) = self.find.clone().filter(|n| !n.is_empty()) else { return };
         let needle = needle.to_lowercase();
         let rows = self.row_texts();
-        let start = self.cursor().pos;
         let n = rows.len();
-        let hit = (1..=n).map(|i| (start + i) % n).find(|&i| rows[i].to_lowercase().contains(&needle));
+        let first = if inclusive { 0 } else { 1 };
+        let hit = (first..first + n).map(|i| (start + i) % n).find(|&i| rows[i].to_lowercase().contains(&needle));
         match hit {
             Some(i) => {
-                let delta = i as isize - start as isize;
+                let delta = i as isize - self.cursor().pos as isize;
                 self.step(delta);
             }
             None => self.say(format!("Not found: {needle}")),
         }
+    }
+
+    /// Find as you type: the first match from where the find started.
+    fn find_live(&mut self, origin: usize, text: &str) {
+        self.find = Some(text.to_string());
+        if text.is_empty() {
+            let delta = origin as isize - self.cursor().pos as isize;
+            return self.step(delta);
+        }
+        self.find_from(origin, true);
     }
 
     // ---- keys ----
@@ -924,7 +971,8 @@ impl App {
             KeyCode::Char('F') => self.toggle_favorite(),
             KeyCode::Char(',') => self.open_sort_menu(None),
             KeyCode::Char('/') => {
-                self.prompt = Some(Prompt { label: "Find".into(), text: String::new(), kind: PromptKind::Find })
+                let origin = self.cursor().pos;
+                self.prompt = Some(Prompt { label: "Find".into(), text: String::new(), kind: PromptKind::Find { origin } })
             }
             KeyCode::Char('n') => self.find_next(),
             KeyCode::Char('o') => self.go_to_playing(),
@@ -968,6 +1016,15 @@ impl App {
                     text: String::new(),
                     kind: PromptKind::ClearQueue,
                 })
+            }
+            KeyCode::Char('C') => {
+                if let Some(qid) = qid {
+                    self.prompt = Some(Prompt {
+                        label: "Clear the queue except the track under the cursor? [y/n]".into(),
+                        text: String::new(),
+                        kind: PromptKind::ClearQueueExcept(qid),
+                    })
+                }
             }
             KeyCode::Char('Z') => net::command(
                 &self.api,
@@ -1223,6 +1280,11 @@ impl App {
                 PromptKind::ClearQueue => {
                     net::command(&self.api, &self.tx, "POST", "queue/clear", json!({}), Some("Cleared the queue".into()))
                 }
+                PromptKind::ClearQueueExcept(keep) => {
+                    let qids: Vec<i64> = self.queue.items.iter().filter_map(|t| t.qid).filter(|q| *q != keep).collect();
+                    let msg = format!("Removed {} tracks from the queue", qids.len());
+                    net::command(&self.api, &self.tx, "DELETE", "queue", json!({ "qids": qids }), Some(msg));
+                }
                 PromptKind::DeletePlaylist(id, name) => net::command(
                     &self.api,
                     &self.tx,
@@ -1237,16 +1299,23 @@ impl App {
             return;
         }
         match k.code {
-            KeyCode::Esc => self.prompt = None,
+            KeyCode::Esc => {
+                // A cancelled find goes back to where it started.
+                if let Some(Prompt { kind: PromptKind::Find { origin }, .. }) = self.prompt.take() {
+                    let delta = origin as isize - self.cursor().pos as isize;
+                    self.step(delta);
+                }
+            }
             KeyCode::Enter => {
                 let p = self.prompt.take().unwrap();
                 match p.kind {
                     PromptKind::Field(i) => self.search.values[i] = p.text.trim().to_string(),
-                    PromptKind::Find => {
-                        self.find = Some(p.text);
-                        self.find_next();
-                    }
-                    PromptKind::ClearQueue | PromptKind::DeletePlaylist(..) | PromptKind::Discard => {}
+                    // Already there: the find followed every key.
+                    PromptKind::Find { .. } => self.find = Some(p.text),
+                    PromptKind::ClearQueue
+                    | PromptKind::ClearQueueExcept(_)
+                    | PromptKind::DeletePlaylist(..)
+                    | PromptKind::Discard => {}
                     PromptKind::Rename(id) => {
                         let name = p.text.trim().to_string();
                         if !name.is_empty() {
@@ -1302,7 +1371,11 @@ impl App {
             }
             KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => p.text.clear(),
             KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => p.text.push(c),
-            _ => {}
+            _ => return,
+        }
+        if let Some(Prompt { kind: PromptKind::Find { origin }, text, .. }) = &self.prompt {
+            let (origin, text) = (*origin, text.clone());
+            self.find_live(origin, &text);
         }
     }
 }

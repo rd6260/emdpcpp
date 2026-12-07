@@ -1,5 +1,10 @@
 # emdpcpp
 
+*The name comes from [ncmpcpp](https://github.com/ncmpcpp/ncmpcpp), a project I
+really loved and the inspiration for emdpcpp. emdpcpp stands for **Echo Music
+Daemon Pretty Cool Penguin Player**, or, if you're in a serious mood, **Echo
+Music Daemon Playback Control Power Program**.*
+
 A terminal client for [Echo Music Daemon](https://github.com/rd6260/echo-music-daemon), after ncmpcpp.
 It controls the daemon's own playback (no streaming).
 
@@ -31,7 +36,7 @@ This project is one part of a small music system:
 
 ## Screens
 
-1. **Queue**: Enter plays, `d` removes, `K`/`J` (or Shift-↑/↓) move, `c` clears, `Z` shuffles, `o` jumps to the playing track.
+1. **Queue**: Enter plays, `d` removes, `K`/`J` (or Shift-↑/↓) move, `c` clears, `C` clears all but the track under the cursor, `Z` shuffles, `o` jumps to the playing track. When the song changes, the cursor moves to it.
 2. **Browse**: the library's folders. Enter opens a folder or plays a file, Backspace/`h` goes up, `l` opens, Space adds the file or the whole folder. `o` opens the playing track's folder, centered.
 3. **Search**: fill in fields (Enter edits, Del clears), choose where and how to match, then Search. Enter plays a result, Space adds it. `y` searches; `3` again clears the fields and results.
 4. **Playlists**: `h`/`l` switch columns. Enter on a playlist replaces the queue with it and plays; Space adds it. In its contents, Enter plays and Space adds.
@@ -61,7 +66,7 @@ name, all/any of the conditions, each condition's field, operator, value and cas
 | `a` | add the track (or folder, or playlist) under the cursor to the queue, a new playlist or a playlist |
 | `,` | sort the list: pick a key (artist, album artist, album, title, genre, date, filename, length, date added), then its order (A to Z / Z to A, newest / oldest first, shortest / longest first). Each screen remembers its choice across runs (`~/.local/state/emdpcpp/sort.json`) and the menu opens on it. The queue and playlists are reordered on the daemon; the browser and new search results are kept in that order on screen |
 | `F` | favorite or unfavorite the track under the cursor (or the playing one); favorites are marked ♥ |
-| `/`, `n` | find in the list, find next |
+| `/`, `n` | find in the list as you type (Enter keeps the match, Esc goes back), find next |
 | `u` | update the library |
 | `?` | keys |
 | `q` | quit |

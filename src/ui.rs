@@ -372,6 +372,9 @@ fn draw_queue(f: &mut Frame, area: Rect, app: &mut App) {
         })
         .collect();
     let cursor = Some(app.queue_cur.pos);
+    if std::mem::take(&mut app.center_queue) {
+        app.center = true;
+    }
     center(area, &mut app.center, &mut app.queue_cur);
     draw_rows(f, area, &rows, cursor, &mut app.queue_cur.offset, true);
 }
@@ -686,12 +689,12 @@ const HELP: &[(&str, &str)] = &[
     ("y on 3", "search"),
     ("d Del", "remove from the queue"),
     ("K J, Shift ↑↓", "move in the queue"),
-    ("c  Z", "clear, shuffle the queue"),
+    ("c  C  Z", "clear the queue, all but the cursor's track, shuffle"),
     ("m", "playlist menu: play, rename, delete …"),
     ("N  e", "new rule-based playlist, edit rules"),
     ("S", "save the queue as a playlist"),
     ("d", "delete a playlist / remove a track"),
-    ("/  n", "find, find next"),
+    ("/  n", "find as you type (Esc goes back), find next"),
     ("u", "update the library"),
     ("q", "quit"),
 ];
