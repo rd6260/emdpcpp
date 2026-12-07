@@ -18,7 +18,6 @@ pub enum Msg {
     Library(Vec<Track>),
     Playlists(Vec<Playlist>),
     PlaylistTracks(i64, Vec<Track>),
-    Scanning(bool),
     /// A rules preview, for the editor's `generation`.
     Preview(u64, Result<Preview, String>),
     /// A rule-based playlist was saved under this name.
@@ -63,9 +62,6 @@ fn on_event(api: &Api, tx: &Tx, text: &str) {
         Some("library") => fetch_library(api, tx),
         Some("playlists") => fetch_playlists(api, tx),
         Some("favorites") => fetch_favorites(api, tx),
-        Some("scan") => {
-            let _ = tx.send(Msg::Scanning(v["data"]["running"].as_bool().unwrap_or(false)));
-        }
         Some("resync") => refresh_all(api, tx),
         _ => {}
     }
@@ -80,9 +76,6 @@ pub fn refresh_all(api: &Api, tx: &Tx) {
     tokio::spawn(async move {
         if let Ok(s) = api.get::<Status>("player").await {
             let _ = tx.send(Msg::Status(s));
-        }
-        if let Ok(v) = api.get::<Value>("library/status").await {
-            let _ = tx.send(Msg::Scanning(v["running"].as_bool().unwrap_or(false)));
         }
     });
 }
@@ -141,10 +134,17 @@ pub fn fetch_playlist(api: &Api, tx: &Tx, id: i64) {
     });
 }
 
-/// A player command; the new status comes back.
-pub fn player(api: &Api, tx: &Tx, path: &'static str, body: Value) {
+/// A player command; the new status comes back, with an optional message once it's done.
+pub fn player(api: &Api, tx: &Tx, path: &'static str, body: Value, done: Option<String>) {
     let api = api.clone();
-    spawn(tx, async move { Ok(Some(Msg::Status(api.post(path, body).await?))) });
+    let out = tx.clone();
+    spawn(tx, async move {
+        let status = api.post(path, body).await?;
+        if let Some(msg) = done {
+            let _ = out.send(Msg::Info(msg));
+        }
+        Ok(Some(Msg::Status(status)))
+    });
 }
 
 /// Any other command, with a message once it's done.

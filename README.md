@@ -66,4 +66,4 @@ name, all/any of the conditions, each condition's field, operator, value and cas
 | `?` | keys |
 | `q` | quit |
 
-The header's flags are `[rzscu]`: repeat, random, single, consume, and `u` while the library is updating.
+The header's flags are `[rzsc]`: repeat, random, single, consume.

@@ -169,12 +169,11 @@ fn draw_header(f: &mut Frame, area: Rect, app: &App) {
         Some(s) if app.connected => {
             let flag = |on: bool, c: char| if on { c } else { '-' };
             format!(
-                "[{}{}{}{}{}]",
+                "[{}{}{}{}]",
                 flag(s.repeat, 'r'),
                 flag(s.random, 'z'),
                 flag(s.single, 's'),
                 flag(s.consume, 'c'),
-                flag(app.scanning, 'u')
             )
         }
         _ => String::new(),

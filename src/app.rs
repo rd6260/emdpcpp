@@ -300,7 +300,6 @@ pub struct App {
     pub connected: bool,
     pub status: Option<Status>,
     status_at: Instant,
-    pub scanning: bool,
 
     pub queue: Queue,
     pub queue_cur: Cursor,
@@ -354,7 +353,6 @@ impl App {
             connected: false,
             status: None,
             status_at: Instant::now(),
-            scanning: false,
             queue: Queue::default(),
             queue_cur: Cursor::default(),
             library: Vec::new(),
@@ -466,7 +464,6 @@ impl App {
                     self.next_in_playlists();
                 }
             }
-            Msg::Scanning(s) => self.scanning = s,
             Msg::Preview(generation, res) => {
                 if let Some(e) = &mut self.editor
                     && e.generation == generation
@@ -740,7 +737,7 @@ impl App {
     // ---- commands ----
 
     fn player(&self, path: &'static str, body: serde_json::Value) {
-        net::player(&self.api, &self.tx, path, body);
+        net::player(&self.api, &self.tx, path, body, None);
     }
 
     /// Plays the track: its queue entry if queued, otherwise added at the end.
@@ -767,13 +764,15 @@ impl App {
 
     fn toggle_mode(&self, mode: &str) {
         let Some(s) = &self.status else { return };
-        let now = match mode {
-            "repeat" => s.repeat,
-            "random" => s.random,
-            "single" => s.single,
-            _ => s.consume,
+        let (now, label) = match mode {
+            "repeat" => (s.repeat, "Repeat"),
+            "random" => (s.random, "Random"),
+            "single" => (s.single, "Single"),
+            _ => (s.consume, "Consume"),
         };
-        self.player("player/mode", json!({ mode: !now }));
+        let next = !now;
+        let msg = format!("{label} mode is {}", if next { "on" } else { "off" });
+        net::player(&self.api, &self.tx, "player/mode", json!({ mode: next }), Some(msg));
     }
 
     fn seek(&mut self, delta_ms: i64) {
