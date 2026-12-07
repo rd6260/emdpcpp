@@ -1,6 +1,6 @@
 # emdpcpp
 
-A terminal client for [Echo Music Daemon](../echo_music_daemon), after ncmpcpp.
+A terminal client for [Echo Music Daemon](https://github.com/rd6260/echo-music-daemon), after ncmpcpp.
 It controls the daemon's own playback (no streaming).
 
 ```
@@ -17,6 +17,17 @@ token = "…"   # the daemon's auth_token, if it has one
 
 For a daemon on the same machine, the port and token are read from
 `~/.config/echo-music-daemon/config.json`.
+
+## The Echo music system
+
+This project is one part of a small music system:
+
+| Project | What it does |
+| --- | --- |
+| [Echo Music Daemon](https://github.com/rd6260/echo-music-daemon) | The daemon: library, playback, streaming, scrobbling and the HTTP API the clients use. |
+| [emdpcpp](https://github.com/rd6260/emdpcpp) (this one) | Terminal client, after ncmpcpp. Controls the daemon's playback. |
+| [Echo MPD](https://github.com/rd6260/echo_mpd) | Android client: remote control, streaming and offline playback. Also speaks MPD. |
+| [songos](https://github.com/rd6260/songos) | TUI for building the library: downloads from YouTube Music, and fixes tags, cover art and lyrics. |
 
 ## Screens
 
