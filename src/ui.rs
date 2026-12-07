@@ -28,16 +28,19 @@ const CURSOR_INACTIVE: Style = Style::new().bg(GRAY).fg(Color::Rgb(200, 200, 200
 const MESSAGE_FOR: Duration = Duration::from_secs(4);
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    let top = if app.bare { 0 } else { 1 };
     let [header, sep, main, progress, status] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(1),
+        Constraint::Length(2 * top),
+        Constraint::Length(top),
         Constraint::Min(1),
         Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(f.area());
 
-    draw_header(f, header, app);
+    if !app.bare {
+        draw_header(f, header, app);
+    }
     f.render_widget(Paragraph::new("─".repeat(sep.width as usize)).style(DIM), sep);
     app.page = main.height as usize;
     match app.tab {
@@ -251,7 +254,7 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     }
 
     let mut tabs = Vec::new();
-    for (i, t) in Tab::ALL.iter().enumerate() {
+    for (i, t) in Tab::ALL.iter().enumerate().filter(|_| !app.bare) {
         if i > 0 {
             tabs.push(Span::styled("  ", DIM));
         }
@@ -443,6 +446,9 @@ fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let sel = s.cur.pos;
     let visual = sel + usize::from(sel >= ROW_IN) + usize::from(sel > ROW_IN + 1) + usize::from(sel > ROW_RESET);
     debug_assert!(SEARCH_ROWS == ROW_RESET + 1);
+    if std::mem::take(&mut app.center) {
+        app.search.cur.offset = visual.saturating_sub(area.height as usize / 2);
+    }
     draw_rows(f, area, &rows, Some(visual), &mut app.search.cur.offset, true);
 }
 
@@ -702,6 +708,7 @@ const HELP: &[(&str, &str)] = &[
     ("d", "delete a playlist / remove a track"),
     ("/  n", "find as you type (Esc goes back), find next"),
     ("u", "update the library"),
+    ("\\", "hide / show the header and tabs"),
     ("q", "quit"),
 ];
 

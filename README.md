@@ -82,6 +82,7 @@ name, all/any of the conditions, each condition's field, operator, value and cas
 | `.` | lyrics, live for the playing track |
 | `/`, `n` | find in the list as you type (Enter keeps the match, Esc goes back), find next |
 | `u` | update the library |
+| `\` | hide / show the header and the tab list (the progress bar and messages stay) |
 | `?` | keys |
 | `q` | quit |
 

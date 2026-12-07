@@ -371,6 +371,8 @@ pub struct App {
     /// Each screen's sort, by screen name.
     sorts: HashMap<String, Sort>,
     pub help: bool,
+    /// `\`: hide the header and the tab list for a bare view.
+    pub bare: bool,
     pub view: Option<View>,
     /// First visible line of the page.
     pub view_scroll: usize,
@@ -427,6 +429,7 @@ impl App {
             find: None,
             sorts: load_sorts(),
             help: false,
+            bare: false,
             view: None,
             view_scroll: 0,
             view_manual: false,
@@ -1051,6 +1054,8 @@ impl App {
             Some(i) => {
                 let delta = i as isize - self.cursor().pos as isize;
                 self.step(delta);
+                // Show the match in the middle of the list (as far as the list allows).
+                self.center = true;
             }
             None => self.say(format!("Not found: {needle}")),
         }
@@ -1151,6 +1156,7 @@ impl App {
                 Some("Updating the library …".into()),
             ),
             KeyCode::Char('?') => self.help = true,
+            KeyCode::Char('\\') => self.bare = !self.bare,
             KeyCode::Char('a') => self.open_add_menu(),
             KeyCode::Char('F') => self.toggle_favorite(),
             KeyCode::Char(',') if self.tab != Tab::Clock => self.open_sort_menu(None),
