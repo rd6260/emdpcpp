@@ -36,7 +36,7 @@ This project is one part of a small music system:
 
 ## Screens
 
-1. **Queue**: Enter plays, `d` removes, `K`/`J` (or Shift-↑/↓) move, `c` clears, `C` clears all but the track under the cursor, `Z` shuffles, `o` jumps to the playing track. When the song changes, the cursor moves to it.
+1. **Queue**: Enter plays, Backspace or `d` removes (asking first for the playing track), `K`/`J` (or Shift-↑/↓) move, `c` clears, `C` clears all but the track under the cursor, `Z` shuffles, `o` jumps to the playing track. When the song changes, the cursor moves to it.
 2. **Browse**: the library's folders. Enter opens a folder or plays a file, Backspace/`h` goes up, `l` opens, Space adds the file or the whole folder. `o` opens the playing track's folder, centered.
 3. **Search**: fill in fields (Enter edits, Del clears), choose where and how to match, then Search. Enter plays a result, Space adds it. `y` searches; `3` again clears the fields and results.
 4. **Playlists**: `h`/`l` switch columns. Enter on a playlist replaces the queue with it and plays; Space adds it. In its contents, Enter plays and Space adds.

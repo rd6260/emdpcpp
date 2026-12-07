@@ -115,6 +115,8 @@ pub enum PromptKind {
     ClearQueue,
     /// Clear the queue except this entry.
     ClearQueueExcept(i64),
+    /// Remove this entry, the one playing, from the queue.
+    RemovePlaying(i64),
     /// The name of a new playlist holding these tracks.
     NewPlaylist(Vec<i64>),
     Rename(i64),
@@ -131,7 +133,11 @@ impl PromptKind {
     fn confirm(&self) -> bool {
         matches!(
             self,
-            PromptKind::ClearQueue | PromptKind::ClearQueueExcept(_) | PromptKind::DeletePlaylist(..) | PromptKind::Discard
+            PromptKind::ClearQueue
+                | PromptKind::ClearQueueExcept(_)
+                | PromptKind::RemovePlaying(_)
+                | PromptKind::DeletePlaylist(..)
+                | PromptKind::Discard
         )
     }
 }
@@ -476,6 +482,13 @@ impl App {
             }
             Msg::Queue(q) => {
                 self.queue = q;
+                // Hearts follow the favorites list we know of.
+                if let Some(fav) = self.contents.get(&FAVORITES) {
+                    let ids: HashSet<i64> = fav.iter().map(|t| t.id).collect();
+                    for t in &mut self.queue.items {
+                        t.favorite = ids.contains(&t.id);
+                    }
+                }
                 self.queue_cur.clamp(self.queue.items.len());
                 self.follow_playing();
             }
@@ -1177,11 +1190,18 @@ impl App {
                     self.player("player/play", json!({ "qid": qid }));
                 }
             }
-            KeyCode::Delete | KeyCode::Char('d') => {
-                if let Some(qid) = qid {
-                    net::command(&self.api, &self.tx, "DELETE", "queue", json!({ "qids": [qid] }), None);
+            // Removing the track that's playing asks first.
+            KeyCode::Backspace | KeyCode::Delete | KeyCode::Char('d') => match qid {
+                Some(qid) if Some(qid) == self.playing_qid() => {
+                    self.prompt = Some(Prompt {
+                        label: "Remove the playing track from the queue? [y/n]".into(),
+                        text: String::new(),
+                        kind: PromptKind::RemovePlaying(qid),
+                    })
                 }
-            }
+                Some(qid) => net::command(&self.api, &self.tx, "DELETE", "queue", json!({ "qids": [qid] }), None),
+                None => {}
+            },
             KeyCode::Char('c') => {
                 self.prompt = Some(Prompt {
                     label: "Clear the queue? [y/n]".into(),
@@ -1452,6 +1472,9 @@ impl App {
                 PromptKind::ClearQueue => {
                     net::command(&self.api, &self.tx, "POST", "queue/clear", json!({}), Some("Cleared the queue".into()))
                 }
+                PromptKind::RemovePlaying(qid) => {
+                    net::command(&self.api, &self.tx, "DELETE", "queue", json!({ "qids": [qid] }), None)
+                }
                 PromptKind::ClearQueueExcept(keep) => {
                     let qids: Vec<i64> = self.queue.items.iter().filter_map(|t| t.qid).filter(|q| *q != keep).collect();
                     let msg = format!("Removed {} tracks from the queue", qids.len());
@@ -1486,6 +1509,7 @@ impl App {
                     PromptKind::Find { .. } => self.find = Some(p.text),
                     PromptKind::ClearQueue
                     | PromptKind::ClearQueueExcept(_)
+                    | PromptKind::RemovePlaying(_)
                     | PromptKind::DeletePlaylist(..)
                     | PromptKind::Discard => {}
                     PromptKind::Rename(id) => {

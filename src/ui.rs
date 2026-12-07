@@ -693,7 +693,7 @@ const HELP: &[(&str, &str)] = &[
     (".", "lyrics, live for the playing track"),
     ("3 on 3", "reset the search"),
     ("y on 3", "search"),
-    ("d Del", "remove from the queue"),
+    ("⌫ d Del", "remove from the queue (asks for the playing track)"),
     ("K J, Shift ↑↓", "move in the queue"),
     ("c  C  Z", "clear the queue, all but the cursor's track, shuffle"),
     ("m", "playlist menu: play, rename, delete …"),
