@@ -8,7 +8,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::api::{Api, Page, Playlist, PlaylistTracks, Queue, Status, Track};
+use crate::api::{Api, Lyrics, Page, Playlist, PlaylistTracks, Queue, Status, Track};
 use crate::rules::Preview;
 
 pub enum Msg {
@@ -22,6 +22,9 @@ pub enum Msg {
     Preview(u64, Result<Preview, String>),
     /// A rule-based playlist was saved under this name.
     RulesSaved(String),
+    /// Everything the daemon knows about a track.
+    TrackInfo(i64, Result<Value, String>),
+    Lyrics(i64, Result<Lyrics, String>),
     Info(String),
     Error(String),
 }
@@ -96,6 +99,23 @@ where
                 let _ = tx.send(Msg::Error(format!("{e:#}")));
             }
         }
+    });
+}
+
+pub fn fetch_track_info(api: &Api, tx: &Tx, id: i64) {
+    let (api, tx) = (api.clone(), tx.clone());
+    tokio::spawn(async move {
+        let res = api.get::<Value>(&format!("tracks/{id}")).await.map_err(|e| format!("{e:#}"));
+        let _ = tx.send(Msg::TrackInfo(id, res));
+    });
+}
+
+/// Lyrics, looked up on lrclib if the daemon has none yet.
+pub fn fetch_lyrics(api: &Api, tx: &Tx, id: i64) {
+    let (api, tx) = (api.clone(), tx.clone());
+    tokio::spawn(async move {
+        let res = api.get::<Lyrics>(&format!("tracks/{id}/lyrics?fetch=true")).await.map_err(|e| format!("{e:#}"));
+        let _ = tx.send(Msg::Lyrics(id, res));
     });
 }
 

@@ -45,6 +45,18 @@ This project is one part of a small music system:
    - **Favorites** is always first: it plays and adds like a playlist; `d` in it unfavorites a track.
    - `o` goes to the next playlist that holds the playing track, and to the track in it; press again to cycle.
    - Rule-based playlists are tagged `rules`; the daemon keeps them filled. Their contents header shows the rules.
+5. **Clock**: the time in large digits, the date and the lyric line being sung.
+
+### Track info and lyrics
+
+`i` opens everything about the track under the cursor (or the playing one, where there is no track): tags, format
+(codec, bitrate, sample rate, bit depth, channels), size, path, ReplayGain, play count and dates, and its links.
+
+`.` opens its lyrics: embedded in the file, or looked up on lrclib by the daemon. For the playing track, synced lyrics
+follow the song: the line being sung is highlighted and kept in the middle, and the page moves on to the next track.
+`j`/`k` scroll by hand, `o` goes back to the line being sung.
+
+On either page, Esc (or the same key) closes it, and `i` / `.` switch between them. The player keys keep working.
 
 ### Rule editor
 
@@ -56,7 +68,7 @@ name, all/any of the conditions, each condition's field, operator, value and cas
 
 | Key | |
 | --- | --- |
-| `1`–`4`, Tab | screens |
+| `1`–`5`, Tab | screens |
 | `↑↓` `j k`, PgUp/PgDn, `g`/`G` | move |
 | `p` / `s` | play-pause / stop |
 | `<` / `>` | previous / next |
@@ -66,6 +78,8 @@ name, all/any of the conditions, each condition's field, operator, value and cas
 | `a` | add the track (or folder, or playlist) under the cursor to the queue, a new playlist or a playlist |
 | `,` | sort the list: pick a key (artist, album artist, album, title, genre, date, filename, length, date added), then its order (A to Z / Z to A, newest / oldest first, shortest / longest first). Each screen remembers its choice across runs (`~/.local/state/emdpcpp/sort.json`) and the menu opens on it. The queue and playlists are reordered on the daemon; the browser and new search results are kept in that order on screen |
 | `F` | favorite or unfavorite the track under the cursor (or the playing one); favorites are marked ♥ |
+| `i` | everything about the track |
+| `.` | lyrics, live for the playing track |
 | `/`, `n` | find in the list as you type (Enter keeps the match, Esc goes back), find next |
 | `u` | update the library |
 | `?` | keys |

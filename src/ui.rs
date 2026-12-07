@@ -1,5 +1,7 @@
 //! Drawing, in the terminal's own colours plus gray.
 
+mod pages;
+
 use std::time::Duration;
 
 use ratatui::Frame;
@@ -39,6 +41,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new("─".repeat(sep.width as usize)).style(DIM), sep);
     app.page = main.height as usize;
     match app.tab {
+        _ if app.view.is_some() => pages::draw_view(f, main, app),
+        Tab::Clock => pages::draw_clock(f, main, app),
         Tab::Queue => draw_queue(f, main, app),
         Tab::Browser => draw_browser(f, main, app),
         Tab::Search => draw_search(f, main, app),
@@ -670,7 +674,7 @@ fn form_row(e: &Editor, row: Form) -> Row {
 }
 
 const HELP: &[(&str, &str)] = &[
-    ("1 2 3 4, Tab", "queue, browse, search, playlists"),
+    ("1 2 3 4 5, Tab", "queue, browse, search, playlists, clock"),
     ("↑ ↓ j k", "move"),
     ("PgUp PgDn g G", "page, top, bottom"),
     ("Enter", "play / open / edit"),
@@ -685,6 +689,8 @@ const HELP: &[(&str, &str)] = &[
     ("← →  -  +", "volume"),
     ("r z y R", "repeat, random, single, consume"),
     ("o", "go to the playing track; in playlists, the next one holding it"),
+    ("i", "everything about the track (or the playing one)"),
+    (".", "lyrics, live for the playing track"),
     ("3 on 3", "reset the search"),
     ("y on 3", "search"),
     ("d Del", "remove from the queue"),

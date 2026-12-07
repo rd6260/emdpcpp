@@ -156,3 +156,43 @@ pub struct Playlist {
 pub struct PlaylistTracks {
     pub tracks: Vec<Track>,
 }
+
+/// `GET /tracks/{id}/lyrics`: synced `lines`, or `plain` text.
+#[derive(Deserialize, Clone, Default, Debug)]
+#[serde(default)]
+pub struct Lyrics {
+    pub source: String,
+    pub synced: bool,
+    pub lines: Vec<LyricLine>,
+    pub plain: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Default, Debug)]
+#[serde(default)]
+pub struct LyricLine {
+    pub time_ms: i64,
+    pub text: String,
+}
+
+impl Lyrics {
+    /// The text, one entry per line.
+    pub fn texts(&self) -> Vec<String> {
+        if self.synced && !self.lines.is_empty() {
+            self.lines.iter().map(|l| l.text.clone()).collect()
+        } else {
+            self.plain.as_deref().unwrap_or("").trim_end().lines().map(str::to_string).collect()
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.texts().iter().all(|t| t.trim().is_empty())
+    }
+
+    /// The line being sung at `pos_ms`, for synced lyrics.
+    pub fn line_at(&self, pos_ms: i64) -> Option<usize> {
+        if !self.synced {
+            return None;
+        }
+        self.lines.partition_point(|l| l.time_ms <= pos_ms).checked_sub(1)
+    }
+}

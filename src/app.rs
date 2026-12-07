@@ -7,7 +7,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 
-use crate::api::{Api, Playlist, Queue, Status, Track};
+use crate::api::{Api, Lyrics, Playlist, Queue, Status, Track};
 use crate::net::{self, Msg, Tx};
 use crate::rules::{self, Editor, Kind, Row, Rules};
 
@@ -17,10 +17,11 @@ pub enum Tab {
     Browser,
     Search,
     Playlists,
+    Clock,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Queue, Tab::Browser, Tab::Search, Tab::Playlists];
+    pub const ALL: [Tab; 5] = [Tab::Queue, Tab::Browser, Tab::Search, Tab::Playlists, Tab::Clock];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -28,8 +29,24 @@ impl Tab {
             Tab::Browser => "browse",
             Tab::Search => "search",
             Tab::Playlists => "playlists",
+            Tab::Clock => "clock",
         }
     }
+}
+
+/// A full-screen page over the current screen.
+pub enum View {
+    /// Everything about a track (`i`).
+    Info { track: Track, details: Option<Result<Value, String>> },
+    /// A track's lyrics (`.`). `follow`: opened on the playing track, so it
+    /// moves on to each new one.
+    Lyrics { track: Track, follow: bool },
+}
+
+pub enum LyricsState {
+    Loading,
+    Ready(Lyrics),
+    Failed(String),
 }
 
 /// A list's selected row and first visible row.
@@ -348,6 +365,15 @@ pub struct App {
     /// Each screen's sort, by screen name.
     sorts: HashMap<String, Sort>,
     pub help: bool,
+    pub view: Option<View>,
+    /// First visible line of the page.
+    pub view_scroll: usize,
+    /// Scrolled by hand: the lyrics page stops keeping the sung line in the middle.
+    pub view_manual: bool,
+    /// Lyrics by track id, for the lyrics page and the clock.
+    pub lyrics: HashMap<i64, LyricsState>,
+    /// The clock screen has no list.
+    no_cursor: Cursor,
     /// Rows the main area shows, for paging.
     pub page: usize,
     pub quit: bool,
@@ -395,6 +421,11 @@ impl App {
             find: None,
             sorts: load_sorts(),
             help: false,
+            view: None,
+            view_scroll: 0,
+            view_manual: false,
+            lyrics: HashMap::new(),
+            no_cursor: Cursor::default(),
             page: 20,
             quit: false,
         }
@@ -431,12 +462,16 @@ impl App {
             }
             Msg::Status(s) => {
                 let before = self.playing_qid();
+                let track_before = self.playing_track().map(|t| t.id);
                 self.status = Some(s);
                 self.status_at = Instant::now();
                 let now = self.playing_qid();
                 if now.is_some() && now != before {
                     self.follow_qid = now;
                     self.follow_playing();
+                }
+                if self.playing_track().map(|t| t.id) != track_before {
+                    self.track_changed();
                 }
             }
             Msg::Queue(q) => {
@@ -502,6 +537,20 @@ impl App {
                 self.tab = Tab::Playlists;
                 self.select_playlist = Some(name);
                 net::fetch_playlists(&self.api, &self.tx);
+            }
+            Msg::TrackInfo(id, res) => {
+                if let Some(View::Info { track, details }) = &mut self.view
+                    && track.id == id
+                {
+                    *details = Some(res);
+                }
+            }
+            Msg::Lyrics(id, res) => {
+                let state = match res {
+                    Ok(l) => LyricsState::Ready(l),
+                    Err(e) => LyricsState::Failed(e),
+                };
+                self.lyrics.insert(id, state);
             }
             Msg::Info(text) => self.say(text),
             Msg::Error(text) => self.say(format!("Error: {text}")),
@@ -615,6 +664,106 @@ impl App {
         self.search.values = Default::default();
         self.search.results = None;
         self.search.cur = Cursor::default();
+    }
+
+    /// The track the player is on (playing, paused or stopped on it).
+    pub fn playing_track(&self) -> Option<&Track> {
+        self.status.as_ref().filter(|_| self.connected)?.track.as_ref()
+    }
+
+    /// Fetches a track's lyrics unless they are known or on their way.
+    fn want_lyrics(&mut self, id: i64) {
+        if matches!(self.lyrics.get(&id), None | Some(LyricsState::Failed(_))) {
+            self.lyrics.insert(id, LyricsState::Loading);
+            net::fetch_lyrics(&self.api, &self.tx, id);
+        }
+    }
+
+    /// A new track is playing: the lyrics page (if it follows) and the clock move to it.
+    fn track_changed(&mut self) {
+        let Some(t) = self.playing_track().cloned() else { return };
+        if let Some(View::Lyrics { track, follow: true }) = &mut self.view {
+            *track = t.clone();
+            self.view_scroll = 0;
+            self.view_manual = false;
+            self.want_lyrics(t.id);
+        }
+        if self.tab == Tab::Clock {
+            self.want_lyrics(t.id);
+        }
+    }
+
+    fn set_tab(&mut self, tab: Tab) {
+        self.view = None;
+        self.tab = tab;
+        if tab == Tab::Clock
+            && let Some(id) = self.playing_track().map(|t| t.id)
+        {
+            self.want_lyrics(id);
+        }
+    }
+
+    fn open_view(&mut self, view: View) {
+        match &view {
+            View::Info { track, .. } => net::fetch_track_info(&self.api, &self.tx, track.id),
+            View::Lyrics { track, .. } => {
+                let id = track.id;
+                self.want_lyrics(id);
+            }
+        }
+        self.view = Some(view);
+        self.view_scroll = 0;
+        self.view_manual = false;
+    }
+
+    /// `i`: everything about the track under the cursor (or the playing one).
+    fn open_info(&mut self, track: Option<Track>) {
+        match track.or_else(|| self.current_track()) {
+            Some(track) => self.open_view(View::Info { track, details: None }),
+            None => self.say("No track here"),
+        }
+    }
+
+    /// `.`: the lyrics of the track under the cursor (or the playing one).
+    fn open_lyrics(&mut self, track: Option<Track>) {
+        match track.or_else(|| self.current_track()) {
+            Some(track) => {
+                let follow = self.playing_track().is_some_and(|p| p.id == track.id);
+                self.open_view(View::Lyrics { track, follow });
+            }
+            None => self.say("No track here"),
+        }
+    }
+
+    /// Keys of an open page; true if handled.
+    fn view_key(&mut self, code: KeyCode) -> bool {
+        let page = self.page.max(1);
+        let (is_info, track) = match &self.view {
+            Some(View::Info { track, .. }) => (true, track.clone()),
+            Some(View::Lyrics { track, .. }) => (false, track.clone()),
+            None => return false,
+        };
+        let scroll = |app: &mut App, to: usize| {
+            app.view_scroll = to;
+            app.view_manual = true;
+        };
+        match code {
+            KeyCode::Esc | KeyCode::Backspace => self.view = None,
+            KeyCode::Char('i') if is_info => self.view = None,
+            KeyCode::Char('.') if !is_info => self.view = None,
+            KeyCode::Char('i') => self.open_info(Some(track)),
+            KeyCode::Char('.') => self.open_lyrics(Some(track)),
+            KeyCode::Up | KeyCode::Char('k') => scroll(self, self.view_scroll.saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => scroll(self, self.view_scroll + 1),
+            KeyCode::PageUp => scroll(self, self.view_scroll.saturating_sub(page)),
+            KeyCode::PageDown => scroll(self, self.view_scroll + page),
+            KeyCode::Home | KeyCode::Char('g') => scroll(self, 0),
+            KeyCode::End | KeyCode::Char('G') => scroll(self, usize::MAX / 2),
+            // Back to the line being sung.
+            KeyCode::Char('o') => self.view_manual = false,
+            _ => return false,
+        }
+        true
     }
 
     /// On a song change, the queue cursor moves to the new track, centered as
@@ -733,7 +882,7 @@ impl App {
                 .checked_sub(SEARCH_ROWS)
                 .and_then(|i| self.search.results.as_ref()?.get(i).cloned()),
             Tab::Playlists if self.in_content => self.current_content().and_then(|c| c.get(self.content_cur.pos).cloned()),
-            Tab::Playlists => None,
+            Tab::Playlists | Tab::Clock => None,
         };
         under.or_else(|| self.status.as_ref()?.track.clone())
     }
@@ -821,6 +970,7 @@ impl App {
             Tab::Search => SEARCH_ROWS + self.search.results.as_ref().map_or(0, Vec::len),
             Tab::Playlists if self.in_content => self.current_content().map_or(0, Vec::len),
             Tab::Playlists => self.playlists.len(),
+            Tab::Clock => 0,
         }
     }
 
@@ -831,6 +981,7 @@ impl App {
             Tab::Search => &mut self.search.cur,
             Tab::Playlists if self.in_content => &mut self.content_cur,
             Tab::Playlists => &mut self.playlist_cur,
+            Tab::Clock => &mut self.no_cursor,
         }
     }
 
@@ -865,6 +1016,7 @@ impl App {
             }
             Tab::Playlists if self.in_content => self.current_content().into_iter().flatten().map(track).collect(),
             Tab::Playlists => self.playlists.iter().map(|p| p.name.clone()).collect(),
+            Tab::Clock => Vec::new(),
         }
     }
 
@@ -937,15 +1089,34 @@ impl App {
             }
             return;
         }
-        if self.tab_key(k.code, shift) {
+        if self.view.is_some() {
+            if self.view_key(k.code) {
+                return;
+            }
+            // Over a page, only player and screen keys work.
+            let passes = matches!(
+                k.code,
+                KeyCode::Char('p' | 's' | '>' | '<' | 'f' | 'b' | '+' | '=' | '-' | 'r' | 'z' | 'y' | 'R' | 'q' | '?' | '1'..='5')
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Tab
+                    | KeyCode::BackTab
+            );
+            if !passes {
+                return;
+            }
+        } else if self.tab_key(k.code, shift) {
             return;
         }
+        let tabs = Tab::ALL.len();
         match k.code {
             KeyCode::Char('q') => self.quit = true,
-            KeyCode::Char('3') if self.tab == Tab::Search => self.reset_search(),
-            KeyCode::Char(c @ '1'..='4') => self.tab = Tab::ALL[c as usize - '1' as usize],
-            KeyCode::Tab => self.tab = Tab::ALL[(self.tab as usize + 1) % 4],
-            KeyCode::BackTab => self.tab = Tab::ALL[(self.tab as usize + 3) % 4],
+            KeyCode::Char('3') if self.tab == Tab::Search && self.view.is_none() => self.reset_search(),
+            KeyCode::Char(c @ '1'..='5') => self.set_tab(Tab::ALL[c as usize - '1' as usize]),
+            KeyCode::Tab => self.set_tab(Tab::ALL[(self.tab as usize + 1) % tabs]),
+            KeyCode::BackTab => self.set_tab(Tab::ALL[(self.tab as usize + tabs - 1) % tabs]),
+            KeyCode::Char('i') => self.open_info(None),
+            KeyCode::Char('.') => self.open_lyrics(None),
             KeyCode::Char('p') => self.player("player/toggle", json!({})),
             KeyCode::Char('s') => self.player("player/stop", json!({})),
             KeyCode::Char('>') => self.player("player/next", json!({})),
@@ -969,7 +1140,7 @@ impl App {
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('a') => self.open_add_menu(),
             KeyCode::Char('F') => self.toggle_favorite(),
-            KeyCode::Char(',') => self.open_sort_menu(None),
+            KeyCode::Char(',') if self.tab != Tab::Clock => self.open_sort_menu(None),
             KeyCode::Char('/') => {
                 let origin = self.cursor().pos;
                 self.prompt = Some(Prompt { label: "Find".into(), text: String::new(), kind: PromptKind::Find { origin } })
@@ -993,6 +1164,7 @@ impl App {
             Tab::Browser => self.browser_key(code),
             Tab::Search => self.search_key(code),
             Tab::Playlists => self.playlists_key(code),
+            Tab::Clock => false,
         }
     }
 
@@ -1406,6 +1578,7 @@ impl App {
                 let ids = self.current_content()?.iter().map(|t| t.id).collect();
                 Some((ids, name))
             }
+            Tab::Clock => None,
         }
     }
 
@@ -1807,6 +1980,7 @@ impl App {
                 let ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
                 net::command(&self.api, &self.tx, "PUT", format!("playlists/{id}/tracks"), json!({ "track_ids": ids }), Some(done));
             }
+            Tab::Clock => {}
         }
     }
 }
