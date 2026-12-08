@@ -32,7 +32,7 @@ This project is one part of a small music system:
 | [Echo Music Daemon](https://github.com/rd6260/echo-music-daemon) | The daemon: library, playback, streaming, scrobbling and the HTTP API the clients use. |
 | [emdpcpp](https://github.com/rd6260/emdpcpp) (this one) | Terminal client, after ncmpcpp. Controls the daemon's playback. |
 | [Echo MPD](https://github.com/rd6260/echo_mpd) | Android client: remote control, streaming and offline playback. Also speaks MPD. |
-| [songos](https://github.com/rd6260/songos) | TUI for building the library: downloads from YouTube Music, and fixes tags, cover art and lyrics. |
+| [songos](https://github.com/rd6260/songos) | TUI for building the library: downloads from YouTube Music, fixes tags, cover art and lyrics, and finds duplicates. |
 
 ## Screens
 
